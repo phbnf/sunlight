@@ -1,6 +1,7 @@
 package chain
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -137,6 +138,27 @@ func (p *testPKI) leaf(t testing.TB, modify func(*x509.Certificate)) []byte {
 
 func keyHash(cert *x509.Certificate) [32]byte {
 	return sha256.Sum256(cert.RawSubjectPublicKeyInfo)
+}
+
+// withSignatureOID returns der with the OID of sha256WithRSAEncryption
+// replaced with 1.2.840.113549.1.1.last, such as 4 for md5WithRSAEncryption.
+// crypto/x509 does not sign with MD2, MD5, or SHA-224, so this is how a
+// certificate that says it is signed with one of them is made. Its signature
+// does not verify.
+func withSignatureOID(t testing.TB, der []byte, last int) []byte {
+	t.Helper()
+	oid := func(last int) []byte {
+		der, err := asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, last})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return der
+	}
+	replaced := bytes.ReplaceAll(der, oid(11), oid(last))
+	if bytes.Equal(replaced, der) {
+		t.Fatal("the certificate is not signed with sha256WithRSAEncryption")
+	}
+	return replaced
 }
 
 // expect checks that err is the rejection with the given reason about the

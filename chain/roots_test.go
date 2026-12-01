@@ -86,38 +86,25 @@ func TestRoots(t *testing.T) {
 		ed25519Root := newCA(t, "Ed25519", ed25519Key, nil, nil)
 		expect(t, (&Roots{}).Add(newCA(t, "Cross-signed", newKey(t), ed25519Root, nil).der), "unsupported-sigalg", -1)
 
-		// crypto/x509 does not sign with MD2, MD5, or SHA-224. The signature
-		// of a trust anchor is not verified, so the OID of
-		// sha256WithRSAEncryption is replaced with theirs in a certificate
-		// that it did sign.
+		// The signature of a trust anchor is not verified, so the certificates
+		// only have to say that they are signed with these algorithms.
 		rsaKey, err := rsa.GenerateKey(rand.Reader, 1024)
 		if err != nil {
 			t.Fatal(err)
 		}
 		root := newCA(t, "RSA", rsaKey, nil, nil).der
-		oid := func(last int) []byte {
-			der, err := asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, last})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return der
-		}
 		for _, tt := range []struct {
 			name   string
-			oid    []byte
+			oid    int
 			reason string
 		}{
-			{"md2WithRSAEncryption", oid(2), ""},
-			{"md5WithRSAEncryption", oid(4), ""},
-			{"sha224WithRSAEncryption", oid(14), ""},
-			{"sha512-224WithRSAEncryption", oid(15), "unsupported-sigalg"},
+			{"md2WithRSAEncryption", 2, ""},
+			{"md5WithRSAEncryption", 4, ""},
+			{"sha224WithRSAEncryption", 14, ""},
+			{"sha512-224WithRSAEncryption", 15, "unsupported-sigalg"},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
-				der := bytes.ReplaceAll(root, oid(11), tt.oid)
-				if bytes.Equal(der, root) {
-					t.Fatal("the certificate is not signed with sha256WithRSAEncryption")
-				}
-				expect(t, (&Roots{}).Add(der), tt.reason, -1)
+				expect(t, (&Roots{}).Add(withSignatureOID(t, root, tt.oid)), tt.reason, -1)
 			})
 		}
 	})
