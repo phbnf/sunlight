@@ -687,6 +687,68 @@ func TestSelfSigned(t *testing.T) {
 	})
 }
 
+// TestOldRoot checks that a root signed with an algorithm that is only
+// accepted on trust anchors is rejected for being unknown if the log has no
+// trust anchor with its name, like a root signed with any other algorithm,
+// and for its signature algorithm otherwise.
+func TestOldRoot(t *testing.T) {
+	p := newTestPKI(t)
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := newCA(t, "Old Root", key, nil, nil)
+	intermediate := newCA(t, "Old Intermediate", newKey(t), root, nil)
+	leaf := intermediate.issue(t, leafTemplate(), newKey(t).Public())
+
+	// crypto/x509 does not sign with MD5, so the OID of
+	// sha256WithRSAEncryption is replaced with the one of md5WithRSAEncryption
+	// in a certificate that it did sign. The signature is never verified.
+	oid := func(last int) []byte {
+		der, err := asn1.Marshal(asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, last})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return der
+	}
+	md5 := bytes.ReplaceAll(root.der, oid(11), oid(4))
+	if bytes.Equal(md5, root.der) {
+		t.Fatal("the certificate is not signed with sha256WithRSAEncryption")
+	}
+
+	t.Run("unknown", func(t *testing.T) {
+		for _, last := range [][]byte{root.der, md5} {
+			_, err := p.verifier.Verify([][]byte{leaf, intermediate.der, last}, false)
+			expect(t, err, "unknown-root", 2)
+		}
+		_, err := p.verifier.Verify([][]byte{md5}, false)
+		expect(t, err, "unknown-root", 0)
+	})
+
+	t.Run("below a trust anchor", func(t *testing.T) {
+		// Only the last certificate can be a root.
+		_, err := p.verifier.Verify([][]byte{leaf, intermediate.der, md5, p.root.der}, false)
+		expect(t, err, "unsupported-sigalg", 2)
+	})
+
+	t.Run("other certificate of a trust anchor", func(t *testing.T) {
+		// The log has the root, as the certificate signed with SHA-256. The
+		// one signed with MD5 is not a trust anchor, and its signature can't
+		// be verified with the key of the one that is.
+		roots := &Roots{}
+		if err := roots.Add(root.der); err != nil {
+			t.Fatal(err)
+		}
+		v := &Verifier{Roots: roots, ExtKeyUsage: ServerAuth}
+		_, err := v.Verify([][]byte{leaf, intermediate.der, md5}, false)
+		expect(t, err, "unsupported-sigalg", 2)
+		_, err = v.Verify([][]byte{leaf, intermediate.der}, false)
+		expect(t, err, "", 0)
+		_, err = v.Verify([][]byte{leaf, intermediate.der, root.der}, false)
+		expect(t, err, "", 0)
+	})
+}
+
 // TestVerificationOrder checks that signatures are verified from the trust
 // anchor down, so that the key of a certificate is not used before the
 // certificate is known to be signed by its issuer.

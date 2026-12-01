@@ -149,6 +149,14 @@ func (v *Verifier) Verify(chain [][]byte, precertificate bool) (*Verified, error
 	for i, der := range leafAndIntermediates {
 		c, err := parseCertificate(der)
 		if err != nil {
+			// A root that the log does not have can be signed with MD2 or
+			// MD5, which are only accepted on trust anchors. It is rejected
+			// for being unknown, like any other root the log does not have,
+			// and not for how it is signed.
+			if err.Reason == "unsupported-sigalg" && i == len(chain)-1 &&
+				len(v.Roots.named(c.issuer)) == 0 {
+				err = reject("unknown-root", "issuer is not a trust anchor")
+			}
 			return nil, err.at(i)
 		}
 		certs[i] = c

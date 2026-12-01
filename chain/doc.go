@@ -46,7 +46,10 @@
 //   - The signature algorithm is RSA PKCS #1 v1.5 or ECDSA with SHA-1,
 //     SHA-256, SHA-384, or SHA-512, or RSASSA-PSS in one of the encodings
 //     that crypto/x509 accepts (unsupported-sigalg). Except for RSASSA-PSS,
-//     what follows the OID in the AlgorithmIdentifier is ignored.
+//     what follows the OID in the AlgorithmIdentifier is ignored. If it is
+//     the last certificate that fails this check, and its issuer is not the
+//     subject of a trust anchor, the reason is unknown-root: it is likely an
+//     old root that the log does not have.
 //   - The public key algorithm is rsaEncryption or id-ecPublicKey
 //     (unsupported-key).
 //   - Each extension is an OID, an optional BOOLEAN that is 0x00 or 0xFF, and

@@ -67,6 +67,10 @@ type extension struct {
 // TBSCertificate and to the list of extensions, with nothing left over at any
 // level. Of the contents of the fields, it only looks at the version, the
 // signature algorithm, and the public key algorithm.
+//
+// A certificate that is rejected for its signature algorithm is returned with
+// the error, with only its names set, so that Verify can tell whether it is a
+// root that the log does not have.
 func parseCertificate(der []byte) (*certificate, *Error) {
 	c := &certificate{raw: der}
 	input := cryptobyte.String(der)
@@ -134,7 +138,7 @@ func parseCertificate(der []byte) (*certificate, *Error) {
 	}
 	var ok bool
 	if c.algorithm, ok = parseSignatureAlgorithm(signatureAlgorithm); !ok {
-		return nil, reject("unsupported-sigalg", "unsupported signature algorithm")
+		return c, reject("unsupported-sigalg", "unsupported signature algorithm")
 	}
 	if oid, ok := publicKeyAlgorithm(spki); !ok {
 		return nil, reject("tbs-malformed", "malformed subjectPublicKeyInfo")
